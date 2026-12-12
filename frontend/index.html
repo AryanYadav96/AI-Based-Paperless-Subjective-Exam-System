@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Paperless Subjective Examination System | ICEM</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- In-page Submit Confirmation Modal (avoids window.confirm stealing focus) -->
+  <div id="submit-confirm-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3>Submit Final Examination?</h3>
+      <p class="muted">Once submitted, you cannot edit your answers. Your responses will be evaluated by the AI grading engine.</p>
+      <div class="row-gap mt-lg" style="justify-content: flex-end;">
+        <button id="cancel-submit-modal-btn" type="button" class="btn btn-outline">Continue Writing</button>
+        <button id="confirm-submit-modal-btn" type="button" class="btn btn-success">Yes, Submit Exam</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-page Anti-Cheating Warning Modal (1-3 Warnings) -->
+  <div id="warning-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-warning">
+      <span id="warning-modal-badge" class="pill pill-warning">WARNING 1 / 3</span>
+      <h3 class="mt-lg">Prohibited Action Blocked</h3>
+      <p id="warning-modal-message" class="muted"></p>
+      <div class="row-gap mt-lg" style="justify-content: flex-end;">
+        <button id="close-warning-modal-btn" type="button" class="btn btn-primary">I Understand, Resume Exam</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-page Anti-Cheating Auto-Submit Lock Modal -->
+  <div id="violation-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-danger">
+      <span class="pill pill-danger">EXAM AUTO-SUBMITTED</span>
+      <h3 class="mt-lg">Cheating Violation Detected</h3>
+      <p id="violation-modal-message" class="muted"></p>
+      <div class="row-gap mt-lg" style="justify-content: flex-end;">
+        <button id="close-violation-modal-btn" type="button" class="btn btn-danger">Return to Dashboard</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top Navigation -->
+  <header id="topbar" class="topbar">
+    <div class="brand">
+      <div class="brand-badge">AI</div>
+      <div>
+        <div class="brand-title">AI Paperless Subjective Exam System</div>
+        <div class="brand-sub">Dept. of Computer Engineering · ICEM, Parandwadi</div>
+      </div>
+    </div>
+    <div id="user-bar" class="user-bar hidden">
+      <span id="user-role-pill" class="pill pill-primary"></span>
+      <span id="user-name-label" class="user-name"></span>
+      <button id="logout-btn" class="btn btn-outline btn-sm">Logout</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- ==================== AUTH / LOGIN VIEW ==================== -->
+    <section id="auth-view" class="auth-wrapper">
+      <div class="auth-card">
+        <div class="auth-header">
+          <h1>Welcome to the Portal</h1>
+          <p>Select your login mode or use a quick demo account below.</p>
+        </div>
+
+        <div class="tabs">
+          <button class="tab-btn active" data-auth-tab="student">Student Login (Name + Roll No)</button>
+          <button class="tab-btn" data-auth-tab="staff">Teacher / HOD / Admin Login</button>
+        </div>
+
+        <!-- Student Quick Login Form -->
+        <form id="student-login-form" class="form-stack">
+          <div class="field">
+            <label for="student-fullname">Full Name</label>
+            <input id="student-fullname" type="text" placeholder="e.g. Sanket Kapade" required />
+          </div>
+          <div class="field">
+            <label for="student-roll">Roll Number</label>
+            <input id="student-roll" type="text" placeholder="e.g. 15" required />
+          </div>
+          <button type="submit" class="btn btn-primary btn-full">Enter Exam Portal</button>
+        </form>
+
+        <!-- Staff Username + Password Login Form -->
+        <form id="staff-login-form" class="form-stack hidden">
+          <div class="field">
+            <label for="staff-username">Username</label>
+            <input id="staff-username" type="text" placeholder="e.g. teacher_shraddha" required />
+          </div>
+          <div class="field">
+            <label for="staff-password">Password</label>
+            <input id="staff-password" type="password" placeholder="Enter password" required />
+          </div>
+          <button type="submit" class="btn btn-primary btn-full">Sign In</button>
+        </form>
+
+        <div class="demo-box">
+          <div class="demo-title">1-Click Demo Credentials (Seeded Database)</div>
+          <div class="demo-chips">
+            <button type="button" class="chip" data-demo="student1">Sanket Kapade (Roll 15)</button>
+            <button type="button" class="chip" data-demo="student2">SaiDeepak Vardi (Roll 16)</button>
+            <button type="button" class="chip" data-demo="student3">Shubham Zagade (Roll 17)</button>
+            <button type="button" class="chip" data-demo="student4">Aryan Yadav (Roll 18)</button>
+            <button type="button" class="chip" data-demo="student5">Priya Sharma (Roll 19)</button>
+            <button type="button" class="chip" data-demo="teacher">Teacher: Mrs. Shraddha</button>
+            <button type="button" class="chip" data-demo="hod">HOD: Dr. Vivek Jog</button>
+            <button type="button" class="chip" data-demo="admin">Admin</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== STUDENT PORTAL ==================== -->
+    <section id="student-dashboard-view" class="hidden">
+      <div class="section-header">
+        <div>
+          <h2>Available Subjective Examinations</h2>
+          <p class="muted">Select an active exam to start. Copy-paste &amp; tab switching are monitored.</p>
+        </div>
+        <button id="refresh-student-exams-btn" class="btn btn-outline">Refresh</button>
+      </div>
+      <div id="student-exams-grid" class="cards-grid"></div>
+    </section>
+
+    <!-- Distraction-Free Exam Lockdown Mode -->
+    <section id="exam-lockdown-view" class="hidden">
+      <div class="lockdown-banner">
+        <div class="lockdown-left">
+          <span class="pill pill-danger">LOCKDOWN ACTIVE</span>
+          <strong id="active-exam-title"></strong>
+        </div>
+        <div class="lockdown-right">
+          <span id="warning-counter-badge" class="pill pill-warning">Warnings: 0 / 3</span>
+          <span id="autosave-status" class="autosave-badge">Autosave ready (every 20s)</span>
+          <div class="timer-box">Time Left: <span id="exam-timer">00:00</span></div>
+        </div>
+      </div>
+
+      <div class="exam-workspace">
+        <aside class="question-nav-card">
+          <h3>Questions (Shuffled)</h3>
+          <div id="question-pills" class="question-pills"></div>
+          <div class="anti-cheat-note">
+            <strong>Anti-Cheating Rules (3-Warning Policy):</strong>
+            <ul>
+              <li>Do not switch tabs or change windows</li>
+              <li>Copy, paste, cut &amp; right-click are blocked</li>
+              <li>3 warnings given; 4th violation auto-submits exam</li>
+            </ul>
+          </div>
+          <button id="submit-exam-btn" class="btn btn-success btn-full">Submit Final Exam</button>
+        </aside>
+
+        <div class="question-editor-card">
+          <div class="question-meta">
+            <span id="current-q-number" class="pill pill-primary">Question 1</span>
+            <span id="current-q-marks" class="pill pill-neutral">10 Marks</span>
+          </div>
+          <h3 id="current-q-text" class="question-prompt"></h3>
+          <textarea
+            id="answer-textarea"
+            class="answer-textarea"
+            placeholder="Type your subjective descriptive answer here..."
+            spellcheck="true"
+          ></textarea>
+          <div class="editor-footer">
+            <span id="word-count-label" class="muted">0 words</span>
+            <div class="editor-actions">
+              <button id="prev-q-btn" class="btn btn-outline">Previous</button>
+              <button id="manual-save-btn" class="btn btn-outline">Save Now</button>
+              <button id="next-q-btn" class="btn btn-primary">Next Question</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Student Digital Scorecard View -->
+    <section id="scorecard-view" class="hidden">
+      <div class="section-header no-print">
+        <button id="back-to-student-exams-btn" class="btn btn-outline">&larr; Back to Exams</button>
+        <button onclick="window.print()" class="btn btn-primary">Print / Save PDF</button>
+      </div>
+      <div id="scorecard-content" class="card"></div>
+    </section>
+
+    <!-- ==================== TEACHER PORTAL ==================== -->
+    <section id="teacher-view" class="hidden">
+      <div class="tabs">
+        <button class="tab-btn active" data-teacher-tab="exams">My Exams &amp; Questions</button>
+        <button class="tab-btn" data-teacher-tab="submissions">Submissions &amp; AI Review</button>
+        <button class="tab-btn" data-teacher-tab="students">Search Students</button>
+        <button class="tab-btn" data-teacher-tab="cheating">Cheating Logs</button>
+      </div>
+
+      <!-- Teacher Tab 1: Exams & Questions -->
+      <div id="teacher-tab-exams" class="teacher-tab-panel">
+        <div class="two-col">
+          <div class="card">
+            <h3>Create New Subjective Exam</h3>
+            <form id="create-exam-form" class="form-stack">
+              <div class="field">
+                <label>Exam Title</label>
+                <input id="exam-title-input" type="text" placeholder="e.g. Unit Test 2: Operating Systems" required />
+              </div>
+              <div class="field">
+                <label>Description</label>
+                <input id="exam-desc-input" type="text" placeholder="Lab-based subjective test" />
+              </div>
+              <div class="two-col-tight">
+                <div class="field">
+                  <label>Duration (minutes)</label>
+                  <input id="exam-duration-input" type="number" value="60" min="5" max="360" required />
+                </div>
+                <div class="field">
+                  <label>Autosave (seconds)</label>
+                  <input id="exam-autosave-input" type="number" value="20" min="10" max="60" required />
+                </div>
+              </div>
+              <label class="checkbox-row">
+                <input id="exam-shuffle-input" type="checkbox" checked />
+                <span>Shuffle questions per student</span>
+              </label>
+              <button type="submit" class="btn btn-primary">Create Exam</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <h3>Existing Examinations</h3>
+            <div id="teacher-exams-list" class="stack-list"></div>
+          </div>
+        </div>
+
+        <div id="question-builder-card" class="card mt-lg hidden">
+          <div class="section-header">
+            <div>
+              <h3>Questions &amp; Rubrics for: <span id="builder-exam-title"></span></h3>
+              <p class="muted">Define model answers and mandatory keywords for the NLP evaluation engine.</p>
+            </div>
+            <div class="row-gap">
+              <button id="publish-exam-btn" class="btn btn-success">Publish Exam</button>
+              <button id="publish-results-btn" class="btn btn-primary">Publish Results</button>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <form id="add-question-form" class="form-stack">
+              <div class="field">
+                <label>Question Text</label>
+                <textarea id="q-text-input" rows="3" placeholder="Enter descriptive question..." required></textarea>
+              </div>
+              <div class="field">
+                <label>Model Answer (Reference for AI Grading)</label>
+                <textarea id="q-model-input" rows="4" placeholder="Enter comprehensive ideal answer..." required></textarea>
+              </div>
+              <div class="two-col-tight">
+                <div class="field">
+                  <label>Max Marks</label>
+                  <input id="q-marks-input" type="number" step="0.5" min="1" value="10" required />
+                </div>
+                <div class="field">
+                  <label>Mandatory Keywords (comma-separated)</label>
+                  <input id="q-keywords-input" type="text" placeholder="paging, virtual memory, TLB" />
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary">Add Question</button>
+            </form>
+
+            <div>
+              <h4>Added Questions</h4>
+              <div id="builder-questions-list" class="stack-list"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Teacher Tab 2: Submissions & Split-Screen Review -->
+      <div id="teacher-tab-submissions" class="teacher-tab-panel hidden">
+        <div class="card">
+          <div class="section-header">
+            <h3>Student Submissions</h3>
+            <div class="row-gap">
+              <select id="review-exam-select" class="select-input"></select>
+              <input id="submission-search-input" type="text" class="search-input" placeholder="Filter by student name..." />
+              <button id="load-submissions-btn" class="btn btn-outline">Load</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Student</th>
+                  <th>Roll No</th>
+                  <th>Status</th>
+                  <th>AI Score</th>
+                  <th>Final Score</th>
+                  <th>Cheating Events</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="submissions-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Split-Screen AI Review & Manual Override (SRS FR-8) -->
+        <div id="split-review-container" class="card mt-lg hidden">
+          <div class="section-header">
+            <div>
+              <h3>Split-Screen AI Evaluation &amp; Manual Override</h3>
+              <p id="review-student-banner" class="muted"></p>
+            </div>
+            <div class="row-gap">
+              <span class="legend-chip"><span class="hl-exact">Exact Keyword</span></span>
+              <span class="legend-chip"><span class="hl-contextual">Contextual Match</span></span>
+              <button id="re-evaluate-btn" class="btn btn-outline btn-sm">Re-run AI Evaluation</button>
+            </div>
+          </div>
+          <div id="split-review-items" class="stack-list"></div>
+        </div>
+      </div>
+
+      <!-- Teacher Tab 3: Search Students -->
+      <div id="teacher-tab-students" class="teacher-tab-panel hidden">
+        <div class="card">
+          <div class="section-header">
+            <h3>Search Student Records</h3>
+            <div class="row-gap">
+              <input id="student-search-query" type="text" class="search-input" placeholder="Search by name or roll number..." />
+              <button id="search-students-btn" class="btn btn-primary">Search</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Full Name</th>
+                  <th>Roll No</th>
+                  <th>Username</th>
+                  <th>Department</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="students-search-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Teacher Tab 4: Cheating Logs -->
+      <div id="teacher-tab-cheating" class="teacher-tab-panel hidden">
+        <div class="card">
+          <div class="section-header">
+            <h3>Flagged Anti-Cheating Logs</h3>
+            <div class="row-gap">
+              <select id="cheating-exam-select" class="select-input"></select>
+              <button id="load-cheating-logs-btn" class="btn btn-outline">Load Logs</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Student</th>
+                  <th>Roll No</th>
+                  <th>Violation Type</th>
+                  <th>Details</th>
+                  <th>Auto-Stopped</th>
+                  <th>Detected At</th>
+                </tr>
+              </thead>
+              <tbody id="teacher-cheating-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== HOD READ-ONLY DASHBOARD ==================== -->
+    <section id="hod-view" class="hidden">
+      <div class="section-header">
+        <div>
+          <h2>HOD Oversight Dashboard <span class="pill pill-neutral">Read-Only Mode</span></h2>
+          <p class="muted">Institutional performance summary, missed concepts, and flagged anti-cheating cases.</p>
+        </div>
+        <button id="refresh-hod-btn" class="btn btn-outline">Refresh Data</button>
+      </div>
+
+      <div id="hod-kpis" class="kpi-grid"></div>
+
+      <div class="two-col mt-lg">
+        <div class="card">
+          <h3>Student Examination Results</h3>
+          <div class="row-gap mb-sm">
+            <input id="hod-student-filter" type="text" class="search-input" placeholder="Filter by student name..." />
+            <button id="hod-filter-btn" class="btn btn-outline btn-sm">Filter</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Student</th>
+                  <th>Roll No</th>
+                  <th>Exam</th>
+                  <th>Status</th>
+                  <th>Final Marks</th>
+                  <th>%</th>
+                </tr>
+              </thead>
+              <tbody id="hod-results-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Flagged Cheating Incidents</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Student</th>
+                  <th>Exam</th>
+                  <th>Violation</th>
+                  <th>Auto-Stopped</th>
+                  <th>Time</th>
+                </tr>
+              </thead>
+              <tbody id="hod-cheating-tbody"></tbody>
+            </table>
+          </div>
+          <h4 class="mt-lg">Commonly Missed Rubric Keywords</h4>
+          <div id="hod-missed-keywords" class="stack-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== ADMIN CONSOLE ==================== -->
+    <section id="admin-view" class="hidden">
+      <div class="section-header">
+        <h2>System Administration Console</h2>
+        <button id="refresh-admin-btn" class="btn btn-outline">Refresh</button>
+      </div>
+      <div class="two-col">
+        <div class="card">
+          <h3>Create User Account</h3>
+          <form id="admin-create-user-form" class="form-stack">
+            <div class="two-col-tight">
+              <div class="field">
+                <label>Username</label>
+                <input id="adm-username" type="text" required />
+              </div>
+              <div class="field">
+                <label>Role</label>
+                <select id="adm-role">
+                  <option value="student">Student</option>
+                  <option value="teacher">Teacher</option>
+                  <option value="hod">HOD</option>
+                  <option value="admin">Admin</option>
+                </select>
+              </div>
+            </div>
+            <div class="two-col-tight">
+              <div class="field">
+                <label>Full Name</label>
+                <input id="adm-fullname" type="text" required />
+              </div>
+              <div class="field">
+                <label>Roll Number (students)</label>
+                <input id="adm-roll" type="text" />
+              </div>
+            </div>
+            <div class="field">
+              <label>Password</label>
+              <input id="adm-password" type="password" value="Student@123" required />
+            </div>
+            <button type="submit" class="btn btn-primary">Create User</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3>Registered Users</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Name</th>
+                  <th>Roll No</th>
+                  <th>Role</th>
+                  <th>Active</th>
+                </tr>
+              </thead>
+              <tbody id="admin-users-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
